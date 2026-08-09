@@ -1,5 +1,6 @@
 import { Playfair_Display, Source_Sans_3 } from "next/font/google";
 import Script from "next/script";
+import { Analytics } from "@vercel/analytics/next";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import AuthSessionProvider from "@/components/providers/SessionProvider";
 import "./globals.css";
@@ -37,6 +38,7 @@ export default function RootLayout({ children }) {
         <ThemeProvider>
           <AuthSessionProvider>{children}</AuthSessionProvider>
         </ThemeProvider>
+        <Analytics />
       </body>
     </html>
   );
