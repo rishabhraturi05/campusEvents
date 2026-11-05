@@ -5,16 +5,24 @@ import DbConnectionError from "@/components/home/DbConnectionError";
 import { getEvents } from "@/lib/events";
 
 export default async function HomePage() {
+  let events = null;
+  let dbError = null;
+
   try {
-    const events = await getEvents();
-    return (
-      <PageShell>
-        <Hero />
-        <EventGrid events={events} />
-      </PageShell>
-    );
+    events = await getEvents();
   } catch (error) {
     console.error("HomePage MongoDB error:", error);
-    return <DbConnectionError message={error?.userMessage} />;
+    dbError = error;
   }
+
+  if (dbError || !events) {
+    return <DbConnectionError message={dbError?.userMessage} />;
+  }
+
+  return (
+    <PageShell>
+      <Hero />
+      <EventGrid events={events} />
+    </PageShell>
+  );
 }

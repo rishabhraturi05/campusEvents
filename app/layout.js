@@ -24,6 +24,8 @@ export const metadata = {
     "Discover and join campus events — symposiums, sports, arts, and more.",
 };
 
+const themeScript = `try{var t=localStorage.getItem("campus-events-theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches)){document.documentElement.classList.add("dark");}}catch(e){}`;
+
 export default function RootLayout({ children }) {
   return (
     <html
@@ -32,7 +34,7 @@ export default function RootLayout({ children }) {
       className={`${playfair.variable} ${sourceSans.variable} h-full antialiased`}
     >
       <head>
-        <script src="/theme-init.js" />
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeProvider>

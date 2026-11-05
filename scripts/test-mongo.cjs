@@ -1,54 +1,100 @@
-// const dns = require("dns");
-// const fs = require("fs");
-// const { MongoClient } = require("mongodb");
+const fs = require("fs");
+const net = require("net");
+const { MongoClient } = require("mongodb");
 
-// dns.setDefaultResultOrder("ipv4first");
+// 1. Read .env.local
+let env = {};
+if (fs.existsSync(".env.local")) {
+  for (const line of fs.readFileSync(".env.local", "utf8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const idx = trimmed.indexOf("=");
+    if (idx !== -1) {
+      const key = trimmed.slice(0, idx).trim();
+      const val = trimmed.slice(idx + 1).trim().replace(/^['"]|['"]$/g, "");
+      env[key] = val;
+    }
+  }
+}
 
-// for (const line of fs.readFileSync(".env.local", "utf8").split("\n")) {
-//   const m = line.match(/^([^#=]+)=(.*)$/);
-//   if (m) process.env[m[1].trim()] = m[2].trim();
-// }
+const uri = env.MONGODB_URI;
+const dbName = env.MONGODB_DB || "campusEvents";
 
-// const uri = process.env.MONGODB_URI;
-// const dbName = process.env.MONGODB_DB;
+console.log("=== MongoDB Diagnostic Test ===");
+console.log("Database Name:", dbName);
+console.log("URI:", uri ? uri.replace(/:([^:@]+)@/, ":****@") : "MISSING");
 
-// async function tryConnect(label, u, opts) {
-//   const client = new MongoClient(u, opts);
-//   try {
-//     await client.connect();
-//     await client.db(dbName).command({ ping: 1 });
-//     console.log(label, "OK");
-//     await client.close();
-//     return true;
-//   } catch (err) {
-//     console.log(label, "FAIL:", err.message.split("\n")[0]);
-//     try {
-//       await client.close();
-//     } catch {
-//       /* ignore */
-//     }
-//     return false;
-//   }
-// }
+if (!uri) {
+  console.error("ERROR: MONGODB_URI is not set in .env.local");
+  process.exit(1);
+}
 
-// async function main() {
-//   const opts = {
-//     serverSelectionTimeoutMS: 20000,
-//     family: 4,
-//     autoSelectFamily: false,
-//   };
+// 2. TCP Port Test to Atlas Shards
+const targetHost = "ac-lolwzh4-shard-00-00.zgyy5ar.mongodb.net";
+const targetPort = 27017;
 
-//   const srvOk = await tryConnect("mongodb+srv", uri, opts);
+console.log(`\nTesting TCP socket connection to ${targetHost}:${targetPort}...`);
 
-//   const userPass = uri.match(/mongodb\+srv:\/\/([^@]+)@/)[1];
-//   const standard = `mongodb://${userPass}@ac-lolwzh4-shard-00-00.zgyy5ar.mongodb.net:27017,ac-lolwzh4-shard-00-01.zgyy5ar.mongodb.net:27017,ac-lolwzh4-shard-00-02.zgyy5ar.mongodb.net:27017/${dbName}?ssl=true&replicaSet=atlas-21m84w-shard-0&authSource=admin&retryWrites=true&w=majority`;
+const socket = new net.Socket();
+socket.setTimeout(5000);
 
-//   if (!srvOk) {
-//     await tryConnect("mongodb standard (no SRV)", standard, opts);
-//   }
-// }
+socket.on("connect", () => {
+  console.log("✓ SUCCESS: TCP port 27017 is OPEN on your network!");
+  socket.destroy();
+  testMongoDriver();
+});
 
-// main().catch((e) => {
-//   console.error(e);
-//   process.exit(1);
-// });
+socket.on("timeout", () => {
+  console.error("✗ FAILED: Connection timed out. Port 27017 is BLOCKED by your current Wi-Fi / Network.");
+  socket.destroy();
+  printNetworkAdvice();
+});
+
+socket.on("error", (err) => {
+  console.error("✗ FAILED: Socket error -", err.message);
+  socket.destroy();
+  printNetworkAdvice();
+});
+
+socket.connect(targetPort, targetHost);
+
+function testMongoDriver() {
+  console.log("\nTesting MongoDB Driver authentication and ping...");
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
+  client
+    .connect()
+    .then(async () => {
+      console.log("✓ SUCCESS: Connected to MongoDB Atlas successfully!");
+      const ping = await client.db(dbName).command({ ping: 1 });
+      console.log("✓ Ping result:", ping);
+      await client.close();
+      console.log("\nYour database connection is working perfectly!");
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error("\n✗ Connection failed inside MongoDB Driver:");
+      console.error("Error Code:", err.code);
+      console.error("Error Message:", err.message);
+      if (err.message.includes("bad auth") || err.message.includes("Authentication failed")) {
+        console.error("\n-> DIAGNOSIS: Database username or password in .env.local is incorrect.");
+        console.error("   Check Atlas -> Database Access -> Database Users.");
+      } else {
+        console.error("\n-> DIAGNOSIS: Atlas cluster might be Paused or reset by firewall.");
+      }
+      process.exit(1);
+    });
+}
+
+function printNetworkAdvice() {
+  console.log("\n==================================================");
+  console.log("DIAGNOSIS: PORT 27017 IS BLOCKED BY YOUR WI-FI");
+  console.log("==================================================");
+  console.log("Your computer is on a network (like college / hostel Wi-Fi)");
+  console.log("that blocks database port 27017.");
+  console.log("\nHOW TO FIX IN 10 SECONDS:");
+  console.log("1. Turn on your mobile phone's hotspot.");
+  console.log("2. Connect your laptop to your mobile hotspot.");
+  console.log("3. Run this script again: node scripts/test-mongo.cjs");
+  console.log("==================================================");
+  process.exit(1);
+}
