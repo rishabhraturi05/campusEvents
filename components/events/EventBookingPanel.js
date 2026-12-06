@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import Button from "@/components/ui/Button";
+import { downloadPassPdf } from "@/lib/download-pass-pdf";
 import { TICKET_TYPES, formatPriceINR, requiresPayment } from "@/lib/ticket-pricing";
 
 function loadRazorpayScript() {
@@ -56,7 +57,6 @@ export default function EventBookingPanel({
   const [submitting, setSubmitting] = useState(false);
   const [paymentNotice, setPaymentNotice] = useState("");
   const [downloadingPass, setDownloadingPass] = useState(false);
-  const passCanvasRef = useRef(null);
 
   const isLoading = status === "loading";
   const callbackUrl = encodeURIComponent(`/events/${eventId}`);
@@ -74,7 +74,7 @@ export default function EventBookingPanel({
   const selected = TICKET_TYPES[ticketType];
   const needsPayment = requiresPayment(total);
 
-  async function downloadPassPng() {
+  async function downloadPass() {
     const pass = bookingResult?.pass;
     if (!pass) {
       setError("Pass is not available for this booking.");
@@ -84,62 +84,22 @@ export default function EventBookingPanel({
     setError("");
     setDownloadingPass(true);
     try {
-      const canvas = passCanvasRef.current ?? document.createElement("canvas");
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        throw new Error("Could not create pass image.");
-      }
-
-      ctx.fillStyle = "#0f172a";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 64px sans-serif";
-      ctx.fillText("CampusEvents Pass", 80, 140);
-
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "32px sans-serif";
-      ctx.fillText(`Event: ${eventTitle}`, 80, 240);
-      ctx.fillText(`Ticket: ${selected.label}`, 80, 300);
-      ctx.fillText(`Pass ID: ${pass.id}`, 80, 360);
+      const details = [
+        `Event: ${eventTitle}`,
+        `Ticket: ${selected.label}`,
+        `Pass ID: ${pass.id}`,
+      ];
       if (pass.attendeeName || pass.attendeeEmail) {
-        ctx.fillText(
-          `Attendee: ${pass.attendeeName || pass.attendeeEmail}`,
-          80,
-          420
-        );
+        details.push(`Attendee: ${pass.attendeeName || pass.attendeeEmail}`);
       }
 
-      const qr = new Image();
-      qr.crossOrigin = "anonymous";
-      const qrLoaded = new Promise((resolve, reject) => {
-        qr.onload = resolve;
-        qr.onerror = () => reject(new Error("Could not load QR image."));
+      await downloadPassPdf({
+        heading: "CampusEvents Pass",
+        details,
+        qrImageUrl: pass.qrImageUrl,
+        footerText: "Show this pass at event entry for verification",
+        fileName: `${pass.id || "event-pass"}.pdf`,
       });
-      qr.src = pass.qrImageUrl;
-      await qrLoaded;
-
-      const qrSize = 700;
-      const qrX = (canvas.width - qrSize) / 2;
-      const qrY = 520;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(qrX - 24, qrY - 24, qrSize + 48, qrSize + 48);
-      ctx.drawImage(qr, qrX, qrY, qrSize, qrSize);
-
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "26px sans-serif";
-      ctx.fillText(
-        "Show this pass at event entry for verification",
-        220,
-        qrY + qrSize + 80
-      );
-
-      const link = document.createElement("a");
-      link.href = canvas.toDataURL("image/png");
-      link.download = `${pass.id || "event-pass"}.png`;
-      link.click();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not download pass. Please try again."
@@ -406,10 +366,10 @@ export default function EventBookingPanel({
             type="button"
             variant="primary"
             className="mt-4 w-full !rounded-xl"
-            onClick={downloadPassPng}
+            onClick={downloadPass}
             disabled={downloadingPass}
           >
-            {downloadingPass ? "Preparing pass..." : "Download Pass (PNG)"}
+            {downloadingPass ? "Preparing pass..." : "Download Pass (PDF)"}
           </Button>
         )}
         <Button
@@ -419,7 +379,6 @@ export default function EventBookingPanel({
         >
           Go to My Bookings
         </Button>
-        <canvas ref={passCanvasRef} className="hidden" />
       </aside>
     );
   }

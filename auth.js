@@ -24,28 +24,28 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       async authorize(credentials) {
         const email = credentials.email?.toLowerCase().trim();
         const password = credentials.password;
-      
+
         if (!email || !password) {
           return null;
         }
-      
+
         const db = await getDb();
-      
+
         const user = await db.collection("users").findOne({ email });
-      
+
         if (!user || !user.passwordHash) {
           return null;
         }
-      
+
         const isValid = await bcrypt.compare(
           password,
           user.passwordHash
         );
-      
+
         if (!isValid) {
           return null;
         }
-      
+
         return {
           id: user._id.toString(),
           name: user.name,

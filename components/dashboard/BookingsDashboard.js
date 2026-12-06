@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import Button from "@/components/ui/Button";
+import { downloadPassPdf } from "@/lib/download-pass-pdf";
 
 function formatDate(dateValue) {
   if (!dateValue) {
@@ -31,7 +32,6 @@ function formatPrice(price) {
 export default function BookingsDashboard({ bookings }) {
   const [error, setError] = useState("");
   const [activePassId, setActivePassId] = useState(null);
-  const canvasRef = useRef(null);
 
   async function handleDownloadPass(booking) {
     if (!booking.pass?.id || !booking.pass?.qrImageUrl) {
@@ -43,59 +43,23 @@ export default function BookingsDashboard({ bookings }) {
     setActivePassId(booking.pass.id);
 
     try {
-      const canvas = canvasRef.current ?? document.createElement("canvas");
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        throw new Error("Could not prepare pass image.");
-      }
-
-      ctx.fillStyle = "#0f172a";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 62px sans-serif";
-      ctx.fillText("CampusEvents Entry Pass", 80, 130);
-
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "32px sans-serif";
-      ctx.fillText(`Event: ${booking.eventTitle}`, 80, 240);
-      ctx.fillText(`Ticket: ${booking.ticketTypeLabel}`, 80, 300);
-      ctx.fillText(`Pass ID: ${booking.pass.id}`, 80, 360);
-      ctx.fillText(`Booked on: ${formatDate(booking.createdAt)}`, 80, 420);
+      const details = [
+        `Event: ${booking.eventTitle}`,
+        `Ticket: ${booking.ticketTypeLabel}`,
+        `Pass ID: ${booking.pass.id}`,
+        `Booked on: ${formatDate(booking.createdAt)}`,
+      ];
       if (booking.userName || booking.userEmail) {
-        ctx.fillText(`Attendee: ${booking.userName || booking.userEmail}`, 80, 480);
+        details.push(`Attendee: ${booking.userName || booking.userEmail}`);
       }
 
-      const qr = new Image();
-      qr.crossOrigin = "anonymous";
-      const qrReady = new Promise((resolve, reject) => {
-        qr.onload = resolve;
-        qr.onerror = () => reject(new Error("Could not load QR code."));
+      await downloadPassPdf({
+        heading: "CampusEvents Entry Pass",
+        details,
+        qrImageUrl: booking.pass.qrImageUrl,
+        footerText: "Show this QR pass at entry for verification",
+        fileName: `${booking.pass.id}.pdf`,
       });
-      qr.src = booking.pass.qrImageUrl;
-      await qrReady;
-
-      const qrSize = 700;
-      const qrX = (canvas.width - qrSize) / 2;
-      const qrY = 560;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(qrX - 24, qrY - 24, qrSize + 48, qrSize + 48);
-      ctx.drawImage(qr, qrX, qrY, qrSize, qrSize);
-
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "26px sans-serif";
-      ctx.fillText(
-        "Show this QR pass at entry for verification",
-        230,
-        qrY + qrSize + 80
-      );
-
-      const link = document.createElement("a");
-      link.href = canvas.toDataURL("image/png");
-      link.download = `${booking.pass.id}.png`;
-      link.click();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not download pass.");
     } finally {
@@ -194,7 +158,7 @@ export default function BookingsDashboard({ bookings }) {
                 >
                   {activePassId === booking.pass.id
                     ? "Preparing..."
-                    : "Download Pass (PNG)"}
+                    : "Download Pass (PDF)"}
                 </Button>
               </div>
             ) : (
@@ -205,8 +169,6 @@ export default function BookingsDashboard({ bookings }) {
           </article>
         ))}
       </div>
-
-      <canvas ref={canvasRef} className="hidden" />
     </section>
   );
 }
